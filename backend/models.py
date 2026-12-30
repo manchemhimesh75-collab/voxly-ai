@@ -46,3 +46,37 @@ class AIAgent(Base):
     instructions = Column(Text)
 
     business = relationship("Business", back_populates="agent")
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    business_id = Column(
+        Integer,
+        ForeignKey("businesses.id"),
+        nullable=False
+    )
+
+    transcript = Column(Text, default="[]")
+    started_at = Column(String(50))
+    ended_at = Column(String(50))
+    status = Column(String(30), default="completed")
+
+
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    business_id = Column(
+        Integer,
+        ForeignKey("businesses.id"),
+        nullable=False
+    )
+
+    name = Column(String(150), nullable=False)
+    phone = Column(String(20), nullable=False)
+    email = Column(String(150), nullable=True)
+    created_at = Column(String(50))
