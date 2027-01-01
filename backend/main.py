@@ -1,5 +1,6 @@
 import os
 import json
+import re
 from datetime import datetime, timezone
 
 from dotenv import load_dotenv
@@ -11,13 +12,54 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal
 from elevenlabs_service import get_elevenlabs_signed_url
-from models import Business, AIAgent, Conversation, Customer
+from models import Business, AIAgent, Conversation, Customer, Lead
 
 load_dotenv()
 
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY")
 
 Base.metadata.create_all(bind=engine)
+
+# Add new business profile columns to existing databases
+with engine.begin() as connection:
+    existing_columns = {
+        row[1]
+        for row in connection.exec_driver_sql(
+            "PRAGMA table_info(businesses)"
+        ).fetchall()
+    }
+
+    new_columns = {
+        "email": "VARCHAR(150)",
+        "website": "VARCHAR(255)",
+        "address": "TEXT",
+        "city": "VARCHAR(100)",
+        "state": "VARCHAR(100)",
+        "pincode": "VARCHAR(15)",
+        "working_days": "VARCHAR(255)",
+        "opening_time": "VARCHAR(20)",
+        "closing_time": "VARCHAR(20)",
+    }
+
+    for column_name, column_type in new_columns.items():
+        if column_name not in existing_columns:
+            connection.exec_driver_sql(
+                f"ALTER TABLE businesses ADD COLUMN {column_name} {column_type}"
+            )
+
+# Add requirement column to existing customers table
+with engine.begin() as connection:
+    existing_columns = {
+        row[1]
+        for row in connection.exec_driver_sql(
+            "PRAGMA table_info(customers)"
+        ).fetchall()
+    }
+
+    if "requirement" not in existing_columns:
+        connection.exec_driver_sql(
+            "ALTER TABLE customers ADD COLUMN requirement TEXT"
+        )
 
 app = FastAPI(title="Voxly AI Business Platform")
 
@@ -55,6 +97,15 @@ def create_business(data: dict, db: Session = Depends(get_db)):
         category=data.get("category"),
         description=data.get("description"),
         phone=data.get("phone"),
+        email=data.get("email"),
+        website=data.get("website"),
+        address=data.get("address"),
+        city=data.get("city"),
+        state=data.get("state"),
+        pincode=data.get("pincode"),
+        working_days=data.get("working_days"),
+        opening_time=data.get("opening_time"),
+        closing_time=data.get("closing_time"),
         created_at=datetime.now(timezone.utc).isoformat()
     )
 
@@ -91,7 +142,17 @@ def get_businesses(db: Session = Depends(get_db)):
             "id": b.id,
             "business_name": b.business_name,
             "category": b.category,
+            "description": b.description,
             "phone": b.phone,
+            "email": b.email,
+            "website": b.website,
+            "address": b.address,
+            "city": b.city,
+            "state": b.state,
+            "pincode": b.pincode,
+            "working_days": b.working_days,
+            "opening_time": b.opening_time,
+            "closing_time": b.closing_time,
             "agent": {
                 "language": b.agent.language,
                 "personality": b.agent.personality,
@@ -101,6 +162,60 @@ def get_businesses(db: Session = Depends(get_db)):
         }
         for b in businesses
     ]
+
+
+@app.put("/business/{business_id}")
+def update_business(
+    business_id: int,
+    data: dict,
+    db: Session = Depends(get_db)
+):
+    business = db.query(Business).filter(
+        Business.id == business_id
+    ).first()
+
+    if not business:
+        raise HTTPException(404, "Business not found")
+
+    allowed_fields = [
+        "business_name",
+        "category",
+        "description",
+        "phone",
+        "email",
+        "website",
+        "address",
+        "city",
+        "state",
+        "pincode",
+        "working_days",
+        "opening_time",
+        "closing_time"
+    ]
+
+    for field in allowed_fields:
+        if field in data:
+            value = data[field]
+
+            if field == "business_name":
+                value = value.strip() if isinstance(value, str) else ""
+
+                if not value:
+                    raise HTTPException(
+                        400,
+                        "Business name cannot be empty"
+                    )
+
+            setattr(business, field, value)
+
+    db.commit()
+    db.refresh(business)
+
+    return {
+        "message": "Business profile updated successfully",
+        "business_id": business.id,
+        "business_name": business.business_name
+    }
 @app.delete("/business/{business_id}")
 def delete_business(business_id: int, db: Session = Depends(get_db)):
     business = db.query(Business).filter(
@@ -117,6 +232,49 @@ def delete_business(business_id: int, db: Session = Depends(get_db)):
         "message": "Business deleted successfully",
         "business_id": business_id
     }
+
+
+def build_business_context(business):
+    details = []
+
+    fields = {
+        "Business name": business.business_name,
+        "Business category": business.category,
+        "Description": business.description,
+        "Phone number": business.phone,
+        "Email": business.email,
+        "Website": business.website,
+        "Street address": business.address,
+        "City": business.city,
+        "State": business.state,
+        "PIN code": business.pincode,
+        "Working days": business.working_days,
+        "Opening time": business.opening_time,
+        "Closing time": business.closing_time,
+    }
+
+    for label, value in fields.items():
+        if value and str(value).strip():
+            details.append(f"{label}: {value}")
+
+    context = "\n".join(details)
+
+    return f"""
+BUSINESS KNOWLEDGE
+
+{context}
+
+IMPORTANT RESPONSE RULES
+
+1. Answer business questions using only the information provided above.
+2. Never invent prices, services, addresses, timings, or contact details.
+3. If information is unavailable, politely tell the customer that you
+   do not have that information and suggest contacting the business.
+4. Do not claim that an appointment or order is confirmed unless
+   the booking or order system confirms it.
+5. Keep responses friendly, concise, and professional.
+6. Only use information belonging to this business.
+""".strip()
 
 
 @app.put("/business/{business_id}/agent")
@@ -162,12 +320,18 @@ def get_agent_settings(business_id: int, db: Session = Depends(get_db)):
     ).first()
 
     if not business:
-        raise HTTPException(status_code=404, detail="Business not found")
+        raise HTTPException(
+            status_code=404,
+            detail="Business not found"
+        )
 
     agent = business.agent
 
     if not agent:
-        raise HTTPException(status_code=404, detail="AI Agent not found")
+        raise HTTPException(
+            status_code=404,
+            detail="AI Agent not found"
+        )
 
     return {
         "language": agent.language,
@@ -175,7 +339,8 @@ def get_agent_settings(business_id: int, db: Session = Depends(get_db)):
         "voice_style": agent.voice_style,
         "inbound_enabled": agent.inbound_enabled,
         "outbound_enabled": agent.outbound_enabled,
-        "instructions": agent.instructions or ""
+        "instructions": agent.instructions or "",
+        "business_context": build_business_context(business)
     }
 
 
@@ -313,6 +478,89 @@ def create_customer(
     }
 
 
+@app.post("/business/{business_id}/leads/{lead_id}/convert")
+def convert_lead_to_customer(
+    business_id: int,
+    lead_id: int,
+    db: Session = Depends(get_db)
+):
+    business = db.query(Business).filter(
+        Business.id == business_id
+    ).first()
+
+    if not business:
+        raise HTTPException(404, "Business not found")
+
+    lead = db.query(Lead).filter(
+        Lead.id == lead_id,
+        Lead.business_id == business_id
+    ).first()
+
+    if not lead:
+        raise HTTPException(404, "Lead not found")
+
+    if lead.status == "converted":
+        raise HTTPException(400, "Lead is already converted")
+
+    def normalize_phone(phone):
+        digits = "".join(
+            character for character in str(phone)
+            if character.isdigit()
+        )
+
+        if len(digits) == 12 and digits.startswith("91"):
+            digits = digits[2:]
+
+        return digits
+
+    lead_phone = normalize_phone(lead.phone)
+
+    existing_customers = db.query(Customer).filter(
+        Customer.business_id == business_id
+    ).all()
+
+    for customer in existing_customers:
+        if normalize_phone(customer.phone) == lead_phone:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": "A customer with this phone number already exists.",
+                    "customer_id": customer.id
+                }
+            )
+
+    customer = Customer(
+        business_id=business_id,
+        name=lead.name,
+        phone=lead.phone,
+        email=lead.email,
+        requirement=lead.requirement,
+        created_at=datetime.now(timezone.utc).isoformat()
+    )
+
+    try:
+        db.add(customer)
+
+        lead.status = "converted"
+
+        db.commit()
+        db.refresh(customer)
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to convert lead into customer"
+        )
+
+    return {
+        "message": "Lead successfully converted into customer",
+        "lead_id": lead.id,
+        "customer_id": customer.id,
+        "business_id": business_id
+    }
+
+
 @app.get("/business/{business_id}/customers")
 def get_customers(
     business_id: int,
@@ -343,3 +591,228 @@ def get_customers(
         }
         for customer in customers
     ]
+
+
+@app.delete("/business/{business_id}/customers/{customer_id}")
+def delete_customer(
+    business_id: int,
+    customer_id: int,
+    db: Session = Depends(get_db)
+):
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.business_id == business_id
+    ).first()
+
+    if not customer:
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    db.delete(customer)
+    db.commit()
+
+    return {
+        "message": "Customer deleted successfully",
+        "customer_id": customer_id
+    }
+
+
+@app.put("/business/{business_id}/customers/{customer_id}")
+def update_customer(
+    business_id: int,
+    customer_id: int,
+    data: dict,
+    db: Session = Depends(get_db)
+):
+    customer = db.query(Customer).filter(
+        Customer.id == customer_id,
+        Customer.business_id == business_id
+    ).first()
+
+    if not customer:
+        raise HTTPException(
+            status_code=404,
+            detail="Customer not found"
+        )
+
+    name = data.get("name")
+    phone = data.get("phone")
+
+    if not name or not phone:
+        raise HTTPException(
+            status_code=400,
+            detail="Customer name and phone are required"
+        )
+
+    customer.name = name
+    customer.phone = phone
+    customer.email = data.get("email")
+
+    db.commit()
+    db.refresh(customer)
+
+    return {
+        "message": "Customer updated successfully",
+        "customer_id": customer.id,
+        "business_id": business_id,
+        "name": customer.name,
+        "phone": customer.phone,
+        "email": customer.email
+    }
+
+
+@app.post("/business/{business_id}/leads")
+def create_lead(
+    business_id: int,
+    data: dict,
+    db: Session = Depends(get_db)
+):
+    business = db.query(Business).filter(
+        Business.id == business_id
+    ).first()
+
+    if not business:
+        raise HTTPException(
+            status_code=404,
+            detail="Business not found"
+        )
+
+    name = data.get("name")
+    phone = data.get("phone")
+
+    if not name or not phone:
+        raise HTTPException(
+            status_code=400,
+            detail="Lead name and phone are required"
+        )
+
+    normalized_phone = re.sub(r"\D", "", phone)
+    if normalized_phone.startswith("91") and len(normalized_phone) == 12:
+        normalized_phone = normalized_phone[2:]
+
+    if len(normalized_phone) != 10 or normalized_phone[0] not in "6789":
+        raise HTTPException(
+            status_code=400,
+            detail="Please provide a valid Indian mobile number"
+        )
+
+    existing_leads = db.query(Lead).filter(
+        Lead.business_id == business_id
+    ).all()
+
+    for existing_lead in existing_leads:
+        existing_phone = re.sub(r"\D", "", existing_lead.phone)
+        if existing_phone.startswith("91") and len(existing_phone) == 12:
+            existing_phone = existing_phone[2:]
+
+        if existing_phone == normalized_phone:
+            return {
+                "message": "Lead already exists",
+                "lead_id": existing_lead.id,
+                "business_id": business_id,
+                "duplicate": True
+            }
+
+    lead = Lead(
+        business_id=business_id,
+        name=name,
+        phone=normalized_phone,
+        email=data.get("email"),
+        requirement=data.get("requirement"),
+        status="new",
+        source=data.get("source", "manual"),
+        created_at=datetime.now(timezone.utc).isoformat()
+    )
+
+    db.add(lead)
+    db.commit()
+    db.refresh(lead)
+
+    return {
+        "message": "Lead created successfully",
+        "lead_id": lead.id,
+        "business_id": business_id,
+        "duplicate": False
+    }
+
+
+@app.get("/business/{business_id}/leads")
+def get_leads(
+    business_id: int,
+    db: Session = Depends(get_db)
+):
+    business = db.query(Business).filter(
+        Business.id == business_id
+    ).first()
+
+    if not business:
+        raise HTTPException(
+            status_code=404,
+            detail="Business not found"
+        )
+
+    leads = db.query(Lead).filter(
+        Lead.business_id == business_id
+    ).order_by(Lead.id.desc()).all()
+
+    return [
+        {
+            "id": lead.id,
+            "business_id": lead.business_id,
+            "name": lead.name,
+            "phone": lead.phone,
+            "email": lead.email,
+            "requirement": lead.requirement,
+            "status": lead.status,
+            "source": lead.source,
+            "created_at": lead.created_at
+        }
+        for lead in leads
+    ]
+
+
+@app.put("/business/{business_id}/leads/{lead_id}")
+def update_lead(
+    business_id: int,
+    lead_id: int,
+    data: dict,
+    db: Session = Depends(get_db)
+):
+    lead = db.query(Lead).filter(
+        Lead.id == lead_id,
+        Lead.business_id == business_id
+    ).first()
+
+    if not lead:
+        raise HTTPException(
+            status_code=404,
+            detail="Lead not found"
+        )
+
+    allowed_statuses = [
+        "new",
+        "contacted",
+        "converted",
+        "lost"
+    ]
+
+    status = data.get("status")
+
+    if status not in allowed_statuses:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid lead status"
+        )
+
+    lead.status = status
+
+    db.commit()
+    db.refresh(lead)
+
+    return {
+        "message": "Lead status updated successfully",
+        "lead_id": lead.id,
+        "status": lead.status
+    }

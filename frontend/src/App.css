@@ -809,3 +809,142 @@ footer {
     overflow-x: auto;
   }
 }
+
+/* Edit Customer Modal */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(8, 10, 25, 0.75);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  z-index: 1000;
+  padding: 20px;
+}
+
+.edit-customer-modal {
+  width: 100%;
+  max-width: 450px;
+  padding: 28px;
+  background: #17172b;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4);
+}
+
+.edit-customer-modal h3 {
+  margin-top: 0;
+  margin-bottom: 22px;
+  color: #ffffff;
+}
+
+.edit-customer-modal input {
+  width: 100%;
+  box-sizing: border-box;
+  margin-bottom: 14px;
+}
+
+.edit-customer-modal .customer-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.edit-customer-modal button {
+  flex: 1;
+}
+
+.customer-search {
+  width: 100%;
+  max-width: 450px;
+  padding: 12px 15px;
+  margin: 15px 0 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+  background: #17172b;
+  color: white;
+  outline: none;
+}
+
+.customer-search:focus {
+  border-color: #8b5cf6;
+}
+
+.customer-search::placeholder {
+  color: #9292a8;
+}
+
+.customer-search-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.customer-search-count {
+  color: #9292a8;
+  font-size: 13px;
+  margin: 0 0 18px;
+}
+
+.customer-detail-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.customer-detail-item span {
+  color: #9292a8;
+  font-size: 14px;
+}
+
+.customer-detail-item strong {
+  color: #ffffff;
+  font-size: 14px;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.customer-detail-item:last-of-type {
+  margin-bottom: 20px;
+}
+
+.customer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 15px 0;
+}
+
+.customer-toolbar select {
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: #17172b;
+  color: white;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+.customer-toolbar button {
+  min-height: 40px;
+}
+
+.customer-toolbar select:focus {
+  border-color: #8b5cf6;
+}
+
+@media (max-width: 600px) {
+  .customer-toolbar {
+    align-items: stretch;
+  }
+
+  .customer-toolbar button,
+  .customer-toolbar select {
+    flex: 1;
+  }
+}

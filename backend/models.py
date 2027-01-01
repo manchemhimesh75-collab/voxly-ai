@@ -14,6 +14,21 @@ class Business(Base):
     description = Column(Text)
     phone = Column(String(30))
 
+    # Contact information
+    email = Column(String(150))
+    website = Column(String(255))
+
+    # Business address
+    address = Column(Text)
+    city = Column(String(100))
+    state = Column(String(100))
+    pincode = Column(String(15))
+
+    # Working hours
+    working_days = Column(String(255))
+    opening_time = Column(String(20))
+    closing_time = Column(String(20))
+
     created_at = Column(String(50))
 
     agent = relationship(
@@ -79,4 +94,27 @@ class Customer(Base):
     name = Column(String(150), nullable=False)
     phone = Column(String(20), nullable=False)
     email = Column(String(150), nullable=True)
+    requirement = Column(Text, nullable=True)
+    created_at = Column(String(50))
+
+
+class Lead(Base):
+    __tablename__ = "leads"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    business_id = Column(
+        Integer,
+        ForeignKey("businesses.id"),
+        nullable=False
+    )
+
+    name = Column(String(150), nullable=False)
+    phone = Column(String(20), nullable=False)
+    email = Column(String(150), nullable=True)
+    requirement = Column(Text, nullable=True)
+
+    status = Column(String(30), default="new")
+    source = Column(String(50), default="voice_call")
+
     created_at = Column(String(50))

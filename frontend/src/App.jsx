@@ -21,6 +21,8 @@ import {
   X,
   Headphones,
   Globe,
+  UserPlus,
+  CheckCircle,
 } from "lucide-react";
 import { useConversation } from "@elevenlabs/react";
 import "./App.css";
@@ -31,6 +33,7 @@ const navigation = [
   { name: "AI Agent", icon: Bot },
   { name: "Voice Studio", icon: Headphones },
   { name: "Customers", icon: Users },
+  { name: "Leads", icon: Users },
   { name: "Call History", icon: Phone },
   { name: "Settings", icon: Settings },
 ];
@@ -85,16 +88,34 @@ function App() {
 
   const [activePage, setActivePage] = useState("Overview");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [analyticsRange, setAnalyticsRange] = useState("7");
   const [businesses, setBusinesses] = useState([]);
   const [conversations, setConversations] = useState([]);
   const [expandedConversationId, setExpandedConversationId] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [customerSearchQuery, setCustomerSearchQuery] = useState("");
+  const [customerSortOrder, setCustomerSortOrder] = useState("newest");
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [showCustomerForm, setShowCustomerForm] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState(null);
+  const [editCustomerName, setEditCustomerName] = useState("");
+  const [editCustomerPhone, setEditCustomerPhone] = useState("");
+  const [editCustomerEmail, setEditCustomerEmail] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
   const [customers, setCustomers] = useState([]);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
+  const [leads, setLeads] = useState([]);
+  const [loadingLeads, setLoadingLeads] = useState(false);
+  const [leadSearchQuery, setLeadSearchQuery] = useState("");
+  const [showLeadForm, setShowLeadForm] = useState(false);
+  const [leadName, setLeadName] = useState("");
+  const [leadPhone, setLeadPhone] = useState("");
+  const [leadEmail, setLeadEmail] = useState("");
+  const [leadRequirement, setLeadRequirement] = useState("");
+  const [savingLead, setSavingLead] = useState(false);
+  const [convertingLeadId, setConvertingLeadId] = useState(null);
   const [loadingConversations, setLoadingConversations] = useState(false);
 
   const loadConversations = async (businessId) => {
@@ -145,9 +166,149 @@ function App() {
     }
   };
 
+  const loadLeads = async (businessId) => {
+    if (!businessId) return;
+
+    setLoadingLeads(true);
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/business/${businessId}/leads`
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to load leads");
+      }
+
+      const data = await response.json();
+      setLeads(data);
+    } catch (error) {
+      console.error("Unable to load leads:", error);
+    } finally {
+      setLoadingLeads(false);
+    }
+  };
+
+  const handleAddLead = async () => {
+    if (!leadName.trim() || !leadPhone.trim()) {
+      alert("Please enter the lead name and phone number.");
+      return;
+    }
+
+    const duplicateLead = leads.find(
+      (lead) => lead.phone.replace(/\D/g, "") === leadPhone.replace(/\D/g, "")
+    );
+
+    if (duplicateLead) {
+      alert("A lead with this phone number already exists.");
+      return;
+    }
+
+    setSavingLead(true);
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/business/${selectedBusinessId}/leads`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            name: leadName.trim(),
+            phone: leadPhone.trim(),
+            email: leadEmail.trim(),
+            requirement: leadRequirement.trim(),
+            source: "manual",
+          }),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to save lead");
+      }
+
+      await loadLeads(selectedBusinessId);
+
+      setLeadName("");
+      setLeadPhone("");
+      setLeadEmail("");
+      setLeadRequirement("");
+      setShowLeadForm(false);
+
+      alert("Lead added successfully!");
+    } catch (error) {
+      console.error("Unable to save lead:", error);
+      alert(error.message);
+    } finally {
+      setSavingLead(false);
+    }
+  };
+
+  const handleConvertLead = async (lead) => {
+    const confirmed = window.confirm(
+      `Convert ${lead.name} into a customer?\n\nTheir name, phone, email and requirement will be transferred.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setConvertingLeadId(lead.id);
+
+      const response = await fetch(
+        `http://127.0.0.1:8000/business/${selectedBusinessId}/leads/${lead.id}/convert`,
+        {
+          method: "POST",
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        const message =
+          typeof data.detail === "object"
+            ? data.detail.message
+            : data.detail || "Lead conversion failed.";
+
+        throw new Error(message);
+      }
+
+      await loadLeads(selectedBusinessId);
+      await loadCustomers(selectedBusinessId);
+
+      alert(
+        `${lead.name} has been successfully added to Customers!`
+      );
+
+    } catch (error) {
+      console.error("Lead conversion error:", error);
+      alert(error.message);
+    } finally {
+      setConvertingLeadId(null);
+    }
+  };
+
   const [loadingBusinesses, setLoadingBusinesses] = useState(true);
   const [businessError, setBusinessError] = useState("");
   const [showAddBusiness, setShowAddBusiness] = useState(false);
+  const [editingBusiness, setEditingBusiness] = useState(null);
+  const [savingBusiness, setSavingBusiness] = useState(false);
+
+  const [editBusinessForm, setEditBusinessForm] = useState({
+    business_name: "",
+    category: "",
+    description: "",
+    phone: "",
+    email: "",
+    website: "",
+    address: "",
+    city: "",
+    state: "",
+    pincode: "",
+    working_days: "",
+    opening_time: "",
+    closing_time: "",
+  });
   const [newBusiness, setNewBusiness] = useState({
     business_name: "",
     category: "",
@@ -163,6 +324,20 @@ function App() {
     }
   }, [activePage, selectedBusinessId]);
 
+  useEffect(() => {
+    if (activePage === "Leads" && selectedBusinessId) {
+      loadLeads(selectedBusinessId);
+    }
+  }, [activePage, selectedBusinessId]);
+
+  useEffect(() => {
+    if (activePage === "Overview" && selectedBusinessId) {
+      loadCustomers(selectedBusinessId);
+      loadLeads(selectedBusinessId);
+      loadConversations(selectedBusinessId);
+    }
+  }, [activePage, selectedBusinessId]);
+
   const [agentSettings, setAgentSettings] = useState({
     language: "Telugu",
     personality: "Friendly",
@@ -171,6 +346,8 @@ function App() {
     outbound_enabled: false,
     instructions: "",
   });
+  const [businessContext, setBusinessContext] = useState("");
+  const [loadingBusinessContext, setLoadingBusinessContext] = useState(false);
   const [voiceText, setVoiceText] = useState(
     "Welcome to Jyothi Tailors! How can I help you today?"
   );
@@ -195,24 +372,59 @@ function App() {
     };
   }, []);
 
+  const loadAgentSettings = async (businessId) => {
+    if (!businessId) return;
+
+    try {
+      const response = await fetch(
+        `http://127.0.0.1:8000/business/${businessId}/agent`
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to load agent settings");
+      }
+
+      const data = await response.json();
+      setAgentSettings(data);
+    } catch (error) {
+      console.error(error);
+      alert(error.message);
+    }
+  };
+
+  const loadBusinessContext = async (businessId) => {
+    if (!businessId) {
+      setBusinessContext("");
+      return;
+    }
+
+    try {
+      setLoadingBusinessContext(true);
+
+      const response = await fetch(
+        `http://127.0.0.1:8000/business/${businessId}/agent`
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to load business knowledge.");
+      }
+
+      const data = await response.json();
+      setBusinessContext(data.business_context || "");
+    } catch (error) {
+      console.error("Business knowledge error:", error);
+      setBusinessContext("");
+    } finally {
+      setLoadingBusinessContext(false);
+    }
+  };
+
   useEffect(() => {
     if (!selectedBusinessId) return;
 
-    fetch(`http://127.0.0.1:8000/business/${selectedBusinessId}/agent`)
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Failed to load agent settings");
-        }
-        return response.json();
-      })
-      .then((data) => {
-        setAgentSettings(data);
-      })
-      .catch((error) => {
-        console.error(error);
-        alert(error.message);
-      });
-  }, [selectedBusinessId]);
+    loadAgentSettings(selectedBusinessId);
+    loadBusinessContext(selectedBusinessId);
+  }, [selectedBusinessId, activePage]);
 
   useEffect(() => {
     fetch("http://127.0.0.1:8000/businesses")
@@ -313,6 +525,71 @@ function App() {
     }
   };
 
+  const handleEditBusiness = (business) => {
+    setEditingBusiness(business.id);
+
+    setEditBusinessForm({
+      business_name: business.business_name || "",
+      category: business.category || "",
+      description: business.description || "",
+      phone: business.phone || "",
+      email: business.email || "",
+      website: business.website || "",
+      address: business.address || "",
+      city: business.city || "",
+      state: business.state || "",
+      pincode: business.pincode || "",
+      working_days: business.working_days || "",
+      opening_time: business.opening_time || "",
+      closing_time: business.closing_time || "",
+    });
+  };
+
+  const handleSaveBusiness = async () => {
+    if (!editBusinessForm.business_name.trim()) {
+      alert("Business name is required.");
+      return;
+    }
+
+    try {
+      setSavingBusiness(true);
+
+      const response = await fetch(
+        `http://127.0.0.1:8000/business/${editingBusiness}`,
+        {
+          method: "PUT",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(editBusinessForm),
+        }
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to update business profile.");
+      }
+
+      const updatedResponse = await fetch(
+        "http://127.0.0.1:8000/businesses"
+      );
+
+      if (!updatedResponse.ok) {
+        throw new Error("Profile saved, but businesses could not be reloaded.");
+      }
+
+      const updatedBusinesses = await updatedResponse.json();
+
+      setBusinesses(updatedBusinesses);
+      setEditingBusiness(null);
+
+      alert("Business profile updated successfully!");
+    } catch (error) {
+      alert(error.message);
+    } finally {
+      setSavingBusiness(false);
+    }
+  };
+
   const handleSaveAgent = async () => {
     if (!selectedBusinessId) {
       alert("Please select a business first.");
@@ -392,6 +669,38 @@ function App() {
     }
   };
 
+  const extractLeadFromTranscript = (messages) => {
+    const customerMessages = messages
+      .filter((message) => message.source === "user")
+      .map((message) => message.text || "");
+
+    const customerText = customerMessages.join(" ");
+
+    const phoneMatch = customerText.match(
+      /(?:\+91[\s-]?)?[6-9]\d{9}\b/
+    );
+
+    const nameMatch = customerText.match(
+      /\b(?:my name is|this is)\s+([a-zA-Z]+(?:\s+[a-zA-Z]+){0,2})/i
+    );
+
+    if (!phoneMatch || !nameMatch) {
+      return null;
+    }
+
+    const requirement = customerMessages
+      .filter((message) => message.trim().length > 0)
+      .join(" ");
+
+    return {
+      name: nameMatch[1].trim(),
+      phone: phoneMatch[0].replace(/[\s-]/g, ""),
+      email: "",
+      requirement,
+      source: "voice_call",
+    };
+  };
+
   const handleStopConversation = async () => {
     try {
       await conversation.endSession();
@@ -400,6 +709,7 @@ function App() {
       console.log("Selected business ID:", selectedBusinessId);
 
       if (transcript.length > 0 && selectedBusinessId) {
+        // Save conversation history.
         const response = await fetch(
           `http://127.0.0.1:8000/business/${selectedBusinessId}/conversations`,
           {
@@ -420,13 +730,126 @@ function App() {
 
         const result = await response.json();
         console.log("Conversation saved:", result);
-        alert("Conversation saved successfully!");
+
+        // Extract and save a lead if the required details exist.
+        const lead = extractLeadFromTranscript(transcript);
+
+        if (lead) {
+          try {
+            const leadResponse = await fetch(
+              `http://127.0.0.1:8000/business/${selectedBusinessId}/leads`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify(lead),
+              }
+            );
+
+            if (!leadResponse.ok) {
+              throw new Error("Failed to create voice lead");
+            }
+
+            const savedLead = await leadResponse.json();
+            console.log("Automatic lead created:", savedLead);
+
+            alert("Call saved and new lead created successfully!");
+          } catch (leadError) {
+            console.error("Lead creation failed:", leadError);
+            alert("Call saved, but automatic lead creation failed.");
+          }
+        } else {
+          console.log(
+            "No lead created: customer name or phone number was missing."
+          );
+          alert("Call saved. No lead created because customer details were incomplete.");
+        }
       }
     } catch (error) {
       console.error("Unable to stop or save conversation:", error);
       alert(error.message);
     }
   };
+
+  const currentDate = new Date();
+  const currentHour = currentDate.getHours();
+
+  const greeting =
+    currentHour < 12
+      ? "Good morning"
+      : currentHour < 17
+      ? "Good afternoon"
+      : "Good evening";
+
+  const formattedDate = currentDate.toLocaleDateString("en-IN", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  });
+
+  // Analytics date filtering
+  const analyticsToday = new Date();
+  analyticsToday.setHours(0, 0, 0, 0);
+
+  const analyticsStartDate = new Date(analyticsToday);
+
+  if (analyticsRange === "7") {
+    analyticsStartDate.setDate(analyticsToday.getDate() - 6);
+  } else if (analyticsRange === "30") {
+    analyticsStartDate.setDate(analyticsToday.getDate() - 29);
+  }
+
+  const filteredConversations = conversations.filter((call) => {
+    if (analyticsRange === "all") return true;
+    if (!call.started_at) return false;
+
+    return new Date(call.started_at) >= analyticsStartDate;
+  });
+
+  const filteredLeads = leads.filter((lead) => {
+    if (analyticsRange === "all") return true;
+    if (!lead.created_at) return false;
+
+    return new Date(lead.created_at) >= analyticsStartDate;
+  });
+
+  const completedCalls = filteredConversations.filter(
+    (call) => call.status === "completed"
+  ).length;
+
+  const convertedLeads = filteredLeads.filter(
+    (lead) => lead.status === "converted"
+  ).length;
+
+  const leadConversionRate =
+    filteredLeads.length > 0
+      ? ((convertedLeads / filteredLeads.length) * 100).toFixed(1)
+      : "0.0";
+
+  // Build the last 7 days call chart
+  const callActivity = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(analyticsToday);
+
+    date.setDate(analyticsToday.getDate() - (6 - index));
+
+    const count = conversations.filter((call) => {
+      if (!call.started_at) return false;
+
+      return new Date(call.started_at).toDateString() === date.toDateString();
+    }).length;
+
+    return {
+      label: date.toLocaleDateString("en-IN", { weekday: "short" }),
+      count,
+    };
+  });
+
+  const maxDailyCalls = Math.max(
+    ...callActivity.map((day) => day.count),
+    1
+  );
 
   return (
     <div className="app-shell">
@@ -502,8 +925,8 @@ function App() {
             <>
               <div className="welcome-row">
                 <div>
-                  <p className="eyebrow">SUNDAY, DECEMBER 27, 2026</p>
-                  <h1>Good evening 👋</h1>
+                  <p className="eyebrow">{formattedDate.toUpperCase()}</p>
+                  <h1>{greeting} 👋</h1>
                   <p className="subheading">Here's what's happening with your AI voice agent today.</p>
                 </div>
                 <button className="primary-button" onClick={() => setActivePage("AI Agent")}><Plus size={18} /> Configure agent</button>
@@ -521,21 +944,165 @@ function App() {
 
               <div className="section-heading">
                 <div><h2>Performance overview</h2><p>Track your business activity at a glance.</p></div>
-                <button className="filter-button">Last 7 days <ChevronDown size={16} /></button>
+                <button className="filter-button">All time <ChevronDown size={16} /></button>
               </div>
 
               <div className="stats-grid">
-                {stats.map((stat) => {
-                  const Icon = stat.icon;
-                  return (
-                    <div className="stat-card" key={stat.title}>
-                      <div className="stat-top"><span>{stat.title}</span><div className="stat-icon"><Icon size={19} /></div></div>
-                      <h3>{stat.value}</h3>
-                      <div className="stat-change"><TrendingUp size={14} /> {stat.change} <span>vs last week</span></div>
-                    </div>
-                  );
-                })}
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Total Calls</span>
+                    <div className="stat-icon"><Phone size={19} /></div>
+                  </div>
+                  <h3>{conversations.length}</h3>
+                  <div className="stat-change">All recorded conversations</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Total Customers</span>
+                    <div className="stat-icon"><Users size={19} /></div>
+                  </div>
+                  <h3>{customers.length}</h3>
+                  <div className="stat-change">Registered customers</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Total Leads</span>
+                    <div className="stat-icon"><UserPlus size={19} /></div>
+                  </div>
+                  <h3>{leads.length}</h3>
+                  <div className="stat-change">Potential customers</div>
+                </div>
+
+                <div className="stat-card">
+                  <div className="stat-top">
+                    <span>Converted Leads</span>
+                    <div className="stat-icon"><TrendingUp size={19} /></div>
+                  </div>
+                  <h3>
+                    {leads.filter((lead) => lead.status === "converted").length}
+                  </h3>
+                  <div className="stat-change">Successfully converted</div>
+                </div>
               </div>
+
+              <section className="panel" style={{ marginBottom: "24px" }}>
+                <div className="panel-heading">
+                  <div>
+                    <h3>Performance Analytics</h3>
+                    <p>Real business activity from your saved records.</p>
+                  </div>
+
+                  <select
+                    value={analyticsRange}
+                    onChange={(e) => setAnalyticsRange(e.target.value)}
+                    style={{ padding: "10px", borderRadius: "8px" }}
+                  >
+                    <option value="7">Last 7 days</option>
+                    <option value="30">Last 30 days</option>
+                    <option value="all">All time</option>
+                  </select>
+                </div>
+
+                <div
+                  className="stats-grid"
+                  style={{ marginTop: "20px" }}
+                >
+                  <div className="stat-card">
+                    <div className="stat-top">
+                      <span>Total Calls</span>
+                      <Phone size={19} />
+                    </div>
+                    <h3>{filteredConversations.length}</h3>
+                    <p>Calls in selected period</p>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-top">
+                      <span>Completed Calls</span>
+                      <CheckCircle size={19} />
+                    </div>
+                    <h3>{completedCalls}</h3>
+                    <p>Successfully completed</p>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-top">
+                      <span>Total Leads</span>
+                      <Users size={19} />
+                    </div>
+                    <h3>{filteredLeads.length}</h3>
+                    <p>Leads generated</p>
+                  </div>
+
+                  <div className="stat-card">
+                    <div className="stat-top">
+                      <span>Lead Conversion</span>
+                      <TrendingUp size={19} />
+                    </div>
+                    <h3>{leadConversionRate}%</h3>
+                    <p>{convertedLeads} converted leads</p>
+                  </div>
+                </div>
+
+                <div style={{ marginTop: "30px" }}>
+                  <h3>Call Activity — Last 7 Days</h3>
+                  <p style={{ color: "#888", fontSize: "13px" }}>
+                    Daily recorded conversations.
+                  </p>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "flex-end",
+                      justifyContent: "space-around",
+                      gap: "12px",
+                      height: "180px",
+                      padding: "20px 10px 0",
+                      borderBottom: "1px solid #ddd",
+                    }}
+                  >
+                    {callActivity.map((day) => (
+                      <div
+                        key={day.label}
+                        style={{
+                          flex: 1,
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "flex-end",
+                          height: "100%",
+                          gap: "8px",
+                        }}
+                      >
+                        <span style={{ fontSize: "12px" }}>
+                          {day.count}
+                        </span>
+
+                        <div
+                          title={`${day.count} calls`}
+                          style={{
+                            width: "65%",
+                            maxWidth: "45px",
+                            height: `${Math.max(
+                              6,
+                              (day.count / maxDailyCalls) * 110
+                            )}px`,
+                            background: "#7665e8",
+                            borderRadius: "6px 6px 0 0",
+                            transition: "height 0.3s ease",
+                          }}
+                        />
+
+                        <span style={{ fontSize: "12px", color: "#888" }}>
+                          {day.label}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </section>
 
               <div className="content-grid">
                 <section className="panel activity-panel">
@@ -544,14 +1111,45 @@ function App() {
                     <table>
                       <thead><tr><th>CONTACT</th><th>CALL TYPE</th><th>STATUS</th><th>TIME</th></tr></thead>
                       <tbody>
-                        {recentCalls.map((call) => (
-                          <tr key={call.number}>
-                            <td><div className="contact-cell"><div className="contact-avatar">{call.name[0]}</div><div><strong>{call.name}</strong><small>{call.number}</small></div></div></td>
-                            <td>{call.type}</td>
-                            <td><span className={`status ${call.status.toLowerCase()}`}>{call.status}</span></td>
-                            <td>{call.time}</td>
+                        {conversations.length === 0 ? (
+                          <tr>
+                            <td colSpan="4">No calls recorded yet.</td>
                           </tr>
-                        ))}
+                        ) : (
+                          [...conversations]
+                            .sort(
+                              (a, b) =>
+                                new Date(b.started_at) - new Date(a.started_at)
+                            )
+                            .slice(0, 5)
+                            .map((call) => (
+                              <tr key={call.id}>
+                                <td>
+                                  <div className="contact-cell">
+                                    <div className="contact-avatar">C</div>
+                                    <div>
+                                      <strong>Customer #{call.id}</strong>
+                                      <small>Conversation #{call.id}</small>
+                                    </div>
+                                  </div>
+                                </td>
+
+                                <td>Inbound voice</td>
+
+                                <td>
+                                  <span className={`status ${call.status}`}>
+                                    {call.status}
+                                  </span>
+                                </td>
+
+                                <td>
+                                  {call.started_at
+                                    ? new Date(call.started_at).toLocaleString()
+                                    : "Unknown"}
+                                </td>
+                              </tr>
+                            ))
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -655,6 +1253,195 @@ function App() {
                 </div>
               )}
 
+              {editingBusiness !== null && (
+                <div className="stat-card" style={{ marginBottom: "24px" }}>
+                  <h2>Edit Business Profile</h2>
+                  <p>Update your business information and working hours.</p>
+
+                  <h3 style={{ marginTop: "20px" }}>Basic Information</h3>
+
+                  <div style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+                    <input
+                      placeholder="Business name"
+                      value={editBusinessForm.business_name}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          business_name: e.target.value,
+                        })
+                      }
+                    />
+
+                    <input
+                      placeholder="Business category"
+                      value={editBusinessForm.category}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          category: e.target.value,
+                        })
+                      }
+                    />
+
+                    <textarea
+                      placeholder="Business description"
+                      rows="3"
+                      value={editBusinessForm.description}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          description: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <h3 style={{ marginTop: "24px" }}>Contact Information</h3>
+
+                  <div style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+                    <input
+                      placeholder="Phone number"
+                      value={editBusinessForm.phone}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          phone: e.target.value,
+                        })
+                      }
+                    />
+
+                    <input
+                      placeholder="Email address"
+                      type="email"
+                      value={editBusinessForm.email}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          email: e.target.value,
+                        })
+                      }
+                    />
+
+                    <input
+                      placeholder="Website"
+                      value={editBusinessForm.website}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          website: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <h3 style={{ marginTop: "24px" }}>Business Address</h3>
+
+                  <div style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+                    <textarea
+                      placeholder="Street address"
+                      rows="2"
+                      value={editBusinessForm.address}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          address: e.target.value,
+                        })
+                      }
+                    />
+
+                    <input
+                      placeholder="City"
+                      value={editBusinessForm.city}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          city: e.target.value,
+                        })
+                      }
+                    />
+
+                    <input
+                      placeholder="State"
+                      value={editBusinessForm.state}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          state: e.target.value,
+                        })
+                      }
+                    />
+
+                    <input
+                      placeholder="PIN code"
+                      value={editBusinessForm.pincode}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          pincode: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <h3 style={{ marginTop: "24px" }}>Working Hours</h3>
+
+                  <div style={{ display: "grid", gap: "12px", marginTop: "12px" }}>
+                    <input
+                      placeholder="Working days (e.g. Monday,Tuesday,Saturday)"
+                      value={editBusinessForm.working_days}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          working_days: e.target.value,
+                        })
+                      }
+                    />
+
+                    <label>Opening time</label>
+                    <input
+                      type="time"
+                      value={editBusinessForm.opening_time}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          opening_time: e.target.value,
+                        })
+                      }
+                    />
+
+                    <label>Closing time</label>
+                    <input
+                      type="time"
+                      value={editBusinessForm.closing_time}
+                      onChange={(e) =>
+                        setEditBusinessForm({
+                          ...editBusinessForm,
+                          closing_time: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div style={{ display: "flex", gap: "12px", marginTop: "20px" }}>
+                    <button
+                      className="primary-button"
+                      onClick={handleSaveBusiness}
+                      disabled={savingBusiness}
+                    >
+                      {savingBusiness ? "Saving..." : "Save Changes"}
+                    </button>
+
+                    <button
+                      className="primary-button"
+                      onClick={() => setEditingBusiness(null)}
+                      disabled={savingBusiness}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="section-heading">
                 <div>
                   <h2>Registered businesses</h2>
@@ -701,6 +1488,14 @@ function App() {
                         Outbound calls:{" "}
                         {business.agent?.outbound_enabled ? "Enabled" : "Disabled"}
                       </p>
+
+                      <button
+                        className="primary-button"
+                        style={{ marginTop: "12px" }}
+                        onClick={() => handleEditBusiness(business)}
+                      >
+                        Edit Profile
+                      </button>
 
                       <button
                         className="primary-button"
@@ -865,6 +1660,45 @@ function App() {
                   </button>
                 </div>
               )}
+
+              <div className="panel" style={{ marginTop: "24px" }}>
+                <div className="panel-heading">
+                  <div>
+                    <h3>Business Knowledge</h3>
+                    <p>
+                      Information automatically generated from your business profile.
+                    </p>
+                  </div>
+
+                  <button
+                    className="text-button"
+                    onClick={() => loadBusinessContext(selectedBusinessId)}
+                    disabled={loadingBusinessContext}
+                  >
+                    {loadingBusinessContext ? "Refreshing..." : "Refresh"}
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    background: "#f7f8fa",
+                    padding: "18px",
+                    borderRadius: "10px",
+                    marginTop: "16px",
+                    whiteSpace: "pre-wrap",
+                    lineHeight: "1.7",
+                    color: "#333",
+                  }}
+                >
+                  {loadingBusinessContext
+                    ? "Loading business knowledge..."
+                    : businessContext || "No business knowledge available."}
+                </div>
+
+                <p style={{ marginTop: "12px", fontSize: "12px", color: "#888" }}>
+                  This information is read-only and comes from the selected business profile.
+                </p>
+              </div>
             </div>
           ) : activePage === "Voice Studio" ? (
             <div className="placeholder-page">
@@ -1233,6 +2067,119 @@ function App() {
                 </div>
               )}
 
+              {editingCustomer && (
+                <div className="modal-overlay">
+                  <div className="history-card edit-customer-modal">
+                    <h3>Edit Customer</h3>
+
+                    <input
+                      type="text"
+                      placeholder="Customer name"
+                      value={editCustomerName}
+                      onChange={(e) => setEditCustomerName(e.target.value)}
+                    />
+
+                    <input
+                      type="tel"
+                      placeholder="Phone number"
+                      value={editCustomerPhone}
+                      onChange={(e) => setEditCustomerPhone(e.target.value)}
+                    />
+
+                    <input
+                      type="email"
+                      placeholder="Email address"
+                      value={editCustomerEmail}
+                      onChange={(e) => setEditCustomerEmail(e.target.value)}
+                    />
+
+                    <div className="customer-actions">
+                      <button
+                        className="primary-btn"
+                        onClick={async () => {
+                          if (!editCustomerName.trim() || !editCustomerPhone.trim()) {
+                            alert("Name and phone number are required");
+                            return;
+                          }
+
+                          try {
+                            const response = await fetch(
+                              `http://127.0.0.1:8000/business/${selectedBusinessId}/customers/${editingCustomer.id}`,
+                              {
+                                method: "PUT",
+                                headers: {
+                                  "Content-Type": "application/json",
+                                },
+                                body: JSON.stringify({
+                                  name: editCustomerName,
+                                  phone: editCustomerPhone,
+                                  email: editCustomerEmail,
+                                }),
+                              }
+                            );
+
+                            if (!response.ok) {
+                              throw new Error("Failed to update customer");
+                            }
+
+                            await loadCustomers(selectedBusinessId);
+                            setEditingCustomer(null);
+                            alert("Customer updated successfully!");
+                          } catch (error) {
+                            console.error("Update customer error:", error);
+                            alert(error.message);
+                          }
+                        }}
+                      >
+                        Save Changes
+                      </button>
+
+                      <button
+                        className="delete-btn"
+                        onClick={() => setEditingCustomer(null)}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {selectedCustomer && (
+                <div className="modal-overlay">
+                  <div className="history-card edit-customer-modal">
+                    <h3>Customer Details</h3>
+
+                    <div className="customer-detail-item">
+                      <span>Customer ID</span>
+                      <strong>#{selectedCustomer.id}</strong>
+                    </div>
+
+                    <div className="customer-detail-item">
+                      <span>Full Name</span>
+                      <strong>{selectedCustomer.name}</strong>
+                    </div>
+
+                    <div className="customer-detail-item">
+                      <span>Phone Number</span>
+                      <strong>{selectedCustomer.phone}</strong>
+                    </div>
+
+                    <div className="customer-detail-item">
+                      <span>Email Address</span>
+                      <strong>{selectedCustomer.email || "Not provided"}</strong>
+                    </div>
+
+                    <button
+                      className="primary-btn"
+                      onClick={() => setSelectedCustomer(null)}
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="stats-grid">
                 <div className="stat-card">
                   <h3>Total Customers</h3>
@@ -1243,22 +2190,403 @@ function App() {
               <div className="history-card">
                 <h3>Customer Directory</h3>
 
+                <div className="customer-toolbar">
+                  <select
+                    value={customerSortOrder}
+                    onChange={(e) => setCustomerSortOrder(e.target.value)}
+                  >
+                    <option value="newest">Newest First</option>
+                    <option value="oldest">Oldest First</option>
+                    <option value="az">Name: A to Z</option>
+                    <option value="za">Name: Z to A</option>
+                  </select>
+
+                  <button
+                    className="primary-btn"
+                    onClick={() => {
+                      const filtered = customers.filter((customer) =>
+                        `${customer.name} ${customer.phone} ${customer.email || ""}`
+                          .toLowerCase()
+                          .includes(customerSearchQuery.toLowerCase())
+                      );
+
+                      if (filtered.length === 0) {
+                        alert("No customers available to export.");
+                        return;
+                      }
+
+                      const headers = ["ID", "Name", "Phone", "Email"];
+
+                      const rows = filtered.map((customer) => [
+                        customer.id,
+                        customer.name,
+                        customer.phone,
+                        customer.email || "",
+                      ]);
+
+                      const csv = [headers, ...rows]
+                        .map((row) =>
+                          row.map((value) =>
+                            `"${String(value).replace(/"/g, '""')}"`
+                          ).join(",")
+                        )
+                        .join("\n");
+
+                      const blob = new Blob(
+                        ["\uFEFF" + csv],
+                        { type: "text/csv;charset=utf-8;" }
+                      );
+
+                      const url = URL.createObjectURL(blob);
+                      const link = document.createElement("a");
+
+                      link.href = url;
+                      link.download = "voxly-customers.csv";
+                      link.click();
+
+                      URL.revokeObjectURL(url);
+                    }}
+                  >
+                    Export CSV
+                  </button>
+
+                  <button
+                    className="edit-btn"
+                    onClick={() => loadCustomers(selectedBusinessId)}
+                  >
+                    Refresh
+                  </button>
+                </div>
+
+                <div className="customer-search-row">
+                  <input
+                    type="text"
+                    placeholder="Search by name, phone or email..."
+                    value={customerSearchQuery}
+                    onChange={(e) => setCustomerSearchQuery(e.target.value)}
+                    className="customer-search"
+                  />
+
+                  {customerSearchQuery && (
+                    <button
+                      className="edit-btn"
+                      onClick={() => setCustomerSearchQuery("")}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <p className="customer-search-count">
+                  Showing {
+                    customers.filter((customer) =>
+                      `${customer.name} ${customer.phone} ${customer.email || ""}`
+                        .toLowerCase()
+                        .includes(customerSearchQuery.toLowerCase())
+                    ).length
+                  } of {customers.length} customers
+                </p>
+
                 {loadingCustomers ? (
                   <p>Loading customers...</p>
                 ) : customers.length === 0 ? (
                   <p>No customers found. Add your first customer.</p>
+                ) : customers.filter((customer) =>
+                    `${customer.name} ${customer.phone} ${customer.email || ""}`
+                      .toLowerCase()
+                      .includes(customerSearchQuery.toLowerCase())
+                  ).length === 0 ? (
+                  <p>No matching customers found.</p>
                 ) : (
                   <div className="customer-list">
-                    {customers.map((customer) => (
+                    {customers
+                      .filter((customer) =>
+                        `${customer.name} ${customer.phone} ${customer.email || ""}`
+                          .toLowerCase()
+                          .includes(customerSearchQuery.toLowerCase())
+                      )
+                      .sort((a, b) => {
+                        if (customerSortOrder === "az") {
+                          return a.name.localeCompare(b.name);
+                        }
+
+                        if (customerSortOrder === "za") {
+                          return b.name.localeCompare(a.name);
+                        }
+
+                        if (customerSortOrder === "oldest") {
+                          return a.id - b.id;
+                        }
+
+                        return b.id - a.id;
+                      })
+                      .map((customer) => (
                       <div className="customer-item" key={customer.id}>
                         <div>
                           <h3>{customer.name}</h3>
                           <p>Phone: {customer.phone}</p>
                           <p>Email: {customer.email || "Not provided"}</p>
                         </div>
-                        <span>#{customer.id}</span>
+
+                        <div className="customer-actions">
+                          <button
+                            className="edit-btn"
+                            onClick={() => setSelectedCustomer(customer)}
+                          >
+                            View
+                          </button>
+
+                          <span>#{customer.id}</span>
+
+                          <button
+                            className="edit-btn"
+                            onClick={() => {
+                              setEditingCustomer(customer);
+                              setEditCustomerName(customer.name);
+                              setEditCustomerPhone(customer.phone);
+                              setEditCustomerEmail(customer.email || "");
+                            }}
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            className="delete-btn"
+                            onClick={async () => {
+                              const confirmDelete = window.confirm(
+                                `Are you sure you want to delete ${customer.name}?`
+                              );
+
+                              if (!confirmDelete) return;
+
+                              try {
+                                const response = await fetch(
+                                  `http://127.0.0.1:8000/business/${selectedBusinessId}/customers/${customer.id}`,
+                                  {
+                                    method: "DELETE",
+                                  }
+                                );
+
+                                if (!response.ok) {
+                                  throw new Error("Failed to delete customer");
+                                }
+
+                                await loadCustomers(selectedBusinessId);
+
+                                alert("Customer deleted successfully!");
+                              } catch (error) {
+                                console.error("Delete customer error:", error);
+                                alert(error.message);
+                              }
+                            }}
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </div>
-                    ))}
+                      ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : activePage === "Leads" ? (
+            <div className="customers-page">
+              <div className="page-header">
+                <div>
+                  <p className="eyebrow">SALES MANAGEMENT</p>
+                  <h1>Leads</h1>
+                  <p className="subheading">
+                    Manage and track your potential customers.
+                  </p>
+                </div>
+
+                <button
+                  className="primary-btn"
+                  onClick={() => loadLeads(selectedBusinessId)}
+                >
+                  Refresh Leads
+                </button>
+              </div>
+
+              <div className="stats-grid">
+                <div className="history-card">
+                  <p>Total Leads</p>
+                  <h2>{leads.length}</h2>
+                </div>
+
+                <div className="history-card">
+                  <p>New Leads</p>
+                  <h2>{leads.filter((lead) => lead.status === "new").length}</h2>
+                </div>
+
+                <div className="history-card">
+                  <p>Contacted Leads</p>
+                  <h2>
+                    {leads.filter((lead) => lead.status === "contacted").length}
+                  </h2>
+                </div>
+
+                <div className="history-card">
+                  <p>Converted Leads</p>
+                  <h2>{leads.filter((lead) => lead.status === "converted").length}</h2>
+                </div>
+              </div>
+
+              <div className="history-card">
+                <div className="customer-toolbar">
+                  <h3>Lead Directory</h3>
+
+                  <button
+                    className="primary-btn"
+                    onClick={() => setShowLeadForm(!showLeadForm)}
+                  >
+                    {showLeadForm ? "Cancel" : "+ Add Lead"}
+                  </button>
+                </div>
+
+                {showLeadForm && (
+                  <div className="customer-form">
+                    <input
+                      type="text"
+                      placeholder="Lead name *"
+                      value={leadName}
+                      onChange={(e) => setLeadName(e.target.value)}
+                    />
+
+                    <input
+                      type="tel"
+                      placeholder="Phone number *"
+                      value={leadPhone}
+                      onChange={(e) => setLeadPhone(e.target.value)}
+                    />
+
+                    <input
+                      type="email"
+                      placeholder="Email address"
+                      value={leadEmail}
+                      onChange={(e) => setLeadEmail(e.target.value)}
+                    />
+
+                    <textarea
+                      placeholder="Customer requirement"
+                      value={leadRequirement}
+                      onChange={(e) => setLeadRequirement(e.target.value)}
+                    />
+
+                    <button
+                      className="primary-btn"
+                      onClick={handleAddLead}
+                      disabled={savingLead}
+                    >
+                      {savingLead ? "Saving..." : "Save Lead"}
+                    </button>
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  placeholder="Search leads by name, phone or requirement..."
+                  value={leadSearchQuery}
+                  onChange={(e) => setLeadSearchQuery(e.target.value)}
+                  className="customer-search"
+                />
+
+                {loadingLeads ? (
+                  <p>Loading leads...</p>
+                ) : leads.length === 0 ? (
+                  <p>No leads found. New leads will appear here.</p>
+                ) : leads.filter((lead) =>
+                    `${lead.name} ${lead.phone} ${lead.email || ""} ${lead.requirement || ""}`
+                      .toLowerCase()
+                      .includes(leadSearchQuery.toLowerCase())
+                  ).length === 0 ? (
+                  <p>No matching leads found.</p>
+                ) : (
+                  <div className="customer-list">
+                    {leads
+                      .filter((lead) =>
+                        `${lead.name} ${lead.phone} ${lead.email || ""} ${lead.requirement || ""}`
+                          .toLowerCase()
+                          .includes(leadSearchQuery.toLowerCase())
+                      )
+                      .map((lead) => (
+                        <div className="customer-item" key={lead.id}>
+                          <div>
+                            <h3>{lead.name}</h3>
+                            <p>Phone: {lead.phone}</p>
+                            <p>Email: {lead.email || "Not provided"}</p>
+                            <p>
+                              Requirement: {lead.requirement || "Not provided"}
+                            </p>
+                            <p>Source: {lead.source}</p>
+                            <p>
+                              Created:{" "}
+                              {lead.created_at
+                                ? new Date(lead.created_at).toLocaleString()
+                                : "Unknown"}
+                            </p>
+
+                            <label>Lead Status</label>
+
+                            <select
+                              value={lead.status}
+                              onChange={async (e) => {
+                                const newStatus = e.target.value;
+
+                                try {
+                                  const response = await fetch(
+                                    `http://127.0.0.1:8000/business/${selectedBusinessId}/leads/${lead.id}`,
+                                    {
+                                      method: "PUT",
+                                      headers: {
+                                        "Content-Type": "application/json",
+                                      },
+                                      body: JSON.stringify({
+                                        status: newStatus,
+                                      }),
+                                    }
+                                  );
+
+                                  if (!response.ok) {
+                                    throw new Error("Failed to update lead");
+                                  }
+
+                                  await loadLeads(selectedBusinessId);
+                                } catch (error) {
+                                  console.error(error);
+                                  alert(error.message);
+                                }
+                              }}
+                            >
+                              <option value="new">New</option>
+                              <option value="contacted">Contacted</option>
+                              <option value="converted">Converted</option>
+                              <option value="lost">Lost</option>
+                            </select>
+
+                            {lead.status !== "converted" && lead.status !== "lost" && (
+                              <button
+                                className="primary-btn"
+                                style={{ marginTop: "12px" }}
+                                onClick={() => handleConvertLead(lead)}
+                                disabled={convertingLeadId === lead.id}
+                              >
+                                {convertingLeadId === lead.id
+                                  ? "Converting..."
+                                  : "Convert to Customer"}
+                              </button>
+                            )}
+
+                            {lead.status === "converted" && (
+                              <p style={{ color: "green", marginTop: "12px" }}>
+                                ✓ Successfully converted to customer
+                              </p>
+                            )}
+                          </div>
+
+                          <span>#{lead.id}</span>
+                        </div>
+                      ))}
                   </div>
                 )}
               </div>
@@ -1266,7 +2594,7 @@ function App() {
           ) : (
             <div className="placeholder-page">
               <div className="placeholder-icon">
-                {activePage === "AI Agent" ? <Bot size={32} /> : activePage === "Voice Studio" ? <Headphones size={32} /> : activePage === "Customers" ? <Users size={32} /> : activePage === "Call History" ? <Phone size={32} /> : <Settings size={32} />}
+                {activePage === "AI Agent" ? <Bot size={32} /> : activePage === "Voice Studio" ? <Headphones size={32} /> : activePage === "Customers" ? <Users size={32} /> : activePage === "Leads" ? <Users size={32} /> : activePage === "Call History" ? <Phone size={32} /> : <Settings size={32} />}
               </div>
               <p className="eyebrow">VOXLY AI WORKSPACE</p>
               <h1>{activePage}</h1>
