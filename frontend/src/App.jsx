@@ -27,6 +27,32 @@ import {
 import { useConversation } from "@elevenlabs/react";
 import "./App.css";
 
+const API_BASE_URL = "http://127.0.0.1:8001";
+
+async function apiFetch(endpoint, options = {}) {
+  const token = localStorage.getItem("voxly_access_token");
+
+  if (!token) {
+    throw new Error("Please log in to continue.");
+  }
+
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    ...options,
+    headers: {
+      ...options.headers,
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (response.status === 401) {
+    localStorage.removeItem("voxly_access_token");
+    window.dispatchEvent(new Event("voxly:session-expired"));
+    throw new Error("Your session has expired. Please log in again.");
+  }
+
+  return response;
+}
+
 const navigation = [
   { name: "Overview", icon: LayoutDashboard },
   { name: "Businesses", icon: Building2 },
@@ -54,6 +80,14 @@ const recentCalls = [
 
 function App() {
   const [transcript, setTranscript] = useState([]);
+  const [authMode, setAuthMode] = useState("login");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [currentUser, setCurrentUser] = useState(null);
 
   const conversation = useConversation({
     overrides: {
@@ -96,6 +130,8 @@ function App() {
   const [customerSearchQuery, setCustomerSearchQuery] = useState("");
   const [customerSortOrder, setCustomerSortOrder] = useState("newest");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [customerActivities, setCustomerActivities] = useState([]);
+  const [loadingCustomerActivities, setLoadingCustomerActivities] = useState(false);
   const [showCustomerForm, setShowCustomerForm] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState(null);
   const [editCustomerName, setEditCustomerName] = useState("");
@@ -104,6 +140,7 @@ function App() {
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [customerEmail, setCustomerEmail] = useState("");
+  const [customerRequirement, setCustomerRequirement] = useState("");
   const [customers, setCustomers] = useState([]);
   const [loadingCustomers, setLoadingCustomers] = useState(false);
   const [leads, setLeads] = useState([]);
@@ -119,15 +156,17 @@ function App() {
   const [loadingConversations, setLoadingConversations] = useState(false);
 
   const loadConversations = async (businessId) => {
-    console.log("Loading conversations for business:", businessId);
+    if (!businessId) {
+      setConversations([]);
+      return;
+    }
 
-    if (!businessId) return;
-
+    setConversations([]);
     setLoadingConversations(true);
 
     try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${businessId}/conversations`
+      const response = await apiFetch(
+        `/business/${businessId}/conversations`
       );
 
       if (!response.ok) {
@@ -138,19 +177,24 @@ function App() {
       setConversations(data);
     } catch (error) {
       console.error("Unable to load conversations:", error);
+      setConversations([]);
     } finally {
       setLoadingConversations(false);
     }
   };
 
   const loadCustomers = async (businessId) => {
-    if (!businessId) return;
+    if (!businessId) {
+      setCustomers([]);
+      return;
+    }
 
+    setCustomers([]);
     setLoadingCustomers(true);
 
     try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${businessId}/customers`
+      const response = await apiFetch(
+        `/business/${businessId}/customers`
       );
 
       if (!response.ok) {
@@ -161,19 +205,53 @@ function App() {
       setCustomers(data);
     } catch (error) {
       console.error("Unable to load customers:", error);
+      setCustomers([]);
     } finally {
       setLoadingCustomers(false);
     }
   };
 
-  const loadLeads = async (businessId) => {
-    if (!businessId) return;
+  const loadCustomerActivities = async (businessId, customerId) => {
+    if (!businessId || !customerId) {
+      setCustomerActivities([]);
+      return;
+    }
 
+    try {
+      setLoadingCustomerActivities(true);
+      setCustomerActivities([]);
+
+      const response = await apiFetch(
+        `/business/${businessId}/customers/${customerId}/activities`
+      );
+
+      if (!response.ok) {
+        throw new Error("Failed to load customer activities");
+      }
+
+      const data = await response.json();
+      setCustomerActivities(data);
+
+    } catch (error) {
+      console.error("Customer activity error:", error);
+      setCustomerActivities([]);
+    } finally {
+      setLoadingCustomerActivities(false);
+    }
+  };
+
+  const loadLeads = async (businessId) => {
+    if (!businessId) {
+      setLeads([]);
+      return;
+    }
+
+    setLeads([]);
     setLoadingLeads(true);
 
     try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${businessId}/leads`
+      const response = await apiFetch(
+        `/business/${businessId}/leads`
       );
 
       if (!response.ok) {
@@ -184,6 +262,7 @@ function App() {
       setLeads(data);
     } catch (error) {
       console.error("Unable to load leads:", error);
+      setLeads([]);
     } finally {
       setLoadingLeads(false);
     }
@@ -207,8 +286,8 @@ function App() {
     setSavingLead(true);
 
     try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${selectedBusinessId}/leads`,
+      const response = await apiFetch(
+        `/business/${selectedBusinessId}/leads`,
         {
           method: "POST",
           headers: {
@@ -255,8 +334,8 @@ function App() {
     try {
       setConvertingLeadId(lead.id);
 
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${selectedBusinessId}/leads/${lead.id}/convert`,
+      const response = await apiFetch(
+        `/business/${selectedBusinessId}/leads/${lead.id}/convert`,
         {
           method: "POST",
         }
@@ -316,7 +395,7 @@ function App() {
     description: "",
     language: "Telugu",
   });
-  const [selectedBusinessId, setSelectedBusinessId] = useState("1");
+  const [selectedBusinessId, setSelectedBusinessId] = useState("");
 
   useEffect(() => {
     if (activePage === "Customers" && selectedBusinessId) {
@@ -325,8 +404,25 @@ function App() {
   }, [activePage, selectedBusinessId]);
 
   useEffect(() => {
+    if (selectedCustomer && selectedBusinessId) {
+      loadCustomerActivities(
+        selectedBusinessId,
+        selectedCustomer.id
+      );
+    } else {
+      setCustomerActivities([]);
+    }
+  }, [selectedCustomer, selectedBusinessId]);
+
+  useEffect(() => {
     if (activePage === "Leads" && selectedBusinessId) {
       loadLeads(selectedBusinessId);
+    }
+  }, [activePage, selectedBusinessId]);
+
+  useEffect(() => {
+    if (activePage === "Call History" && selectedBusinessId) {
+      loadConversations(selectedBusinessId);
     }
   }, [activePage, selectedBusinessId]);
 
@@ -373,11 +469,16 @@ function App() {
   }, []);
 
   const loadAgentSettings = async (businessId) => {
-    if (!businessId) return;
+    if (!businessId) {
+      setAgentSettings(null);
+      return;
+    }
+
+    setAgentSettings(null);
 
     try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${businessId}/agent`
+      const response = await apiFetch(
+        `/business/${businessId}/agent`
       );
 
       if (!response.ok) {
@@ -387,8 +488,8 @@ function App() {
       const data = await response.json();
       setAgentSettings(data);
     } catch (error) {
-      console.error(error);
-      alert(error.message);
+      console.error("Unable to load agent settings:", error);
+      setAgentSettings(null);
     }
   };
 
@@ -401,8 +502,8 @@ function App() {
     try {
       setLoadingBusinessContext(true);
 
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${businessId}/agent`
+      const response = await apiFetch(
+        `/business/${businessId}/agent`
       );
 
       if (!response.ok) {
@@ -427,24 +528,100 @@ function App() {
   }, [selectedBusinessId, activePage]);
 
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/businesses")
-      .then((response) => {
+    const validateSession = async () => {
+      const token = localStorage.getItem("voxly_access_token");
+
+      if (!token) {
+        setAuthChecking(false);
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API_BASE_URL}/auth/me`, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        });
+
+        if (!response.ok) {
+          throw new Error("Invalid session");
+        }
+
+        const user = await response.json();
+        setCurrentUser(user);
+        setIsAuthenticated(true);
+      } catch (error) {
+        localStorage.removeItem("voxly_access_token");
+        setIsAuthenticated(false);
+        setCurrentUser(null);
+      } finally {
+        setAuthChecking(false);
+      }
+    };
+
+    validateSession();
+  }, []);
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      setIsAuthenticated(false);
+      setCurrentUser(null);
+      setBusinesses([]);
+      setSelectedBusinessId("");
+      setAuthError("Your session expired. Please log in again.");
+    };
+
+    window.addEventListener("voxly:session-expired", handleSessionExpired);
+
+    return () => {
+      window.removeEventListener(
+        "voxly:session-expired",
+        handleSessionExpired
+      );
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setBusinesses([]);
+      setSelectedBusinessId("");
+      setLoadingBusinesses(false);
+      return;
+    }
+
+    const loadOwnedBusinesses = async () => {
+      setLoadingBusinesses(true);
+
+      try {
+        const response = await apiFetch("/businesses");
+
         if (!response.ok) {
           throw new Error("Failed to load businesses");
         }
-        return response.json();
-      })
-      .then((data) => {
+
+        const data = await response.json();
+
         setBusinesses(data);
         setBusinessError("");
-      })
-      .catch((error) => {
+
+        setSelectedBusinessId((previousId) => {
+          const stillOwned = data.some(
+            (business) => String(business.id) === String(previousId)
+          );
+
+          if (stillOwned) return previousId;
+
+          return data.length > 0 ? String(data[0].id) : "";
+        });
+      } catch (error) {
         setBusinessError(error.message);
-      })
-      .finally(() => {
+      } finally {
         setLoadingBusinesses(false);
-      });
-  }, []);
+      }
+    };
+
+    loadOwnedBusinesses();
+  }, [isAuthenticated]);
 
   const handleAddBusiness = async () => {
     if (!newBusiness.business_name.trim()) {
@@ -453,7 +630,7 @@ function App() {
     }
 
     try {
-      const response = await fetch("http://127.0.0.1:8000/business", {
+      const response = await apiFetch("/business", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -487,8 +664,8 @@ function App() {
 
       setShowAddBusiness(false);
 
-      const updatedResponse = await fetch(
-        "http://127.0.0.1:8000/businesses"
+      const updatedResponse = await apiFetch(
+        "/businesses"
       );
 
       const updatedBusinesses = await updatedResponse.json();
@@ -501,8 +678,8 @@ function App() {
 
   const handleDeleteBusiness = async (businessId) => {
     try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${businessId}`,
+      const response = await apiFetch(
+        `/business/${businessId}`,
         {
           method: "DELETE",
         }
@@ -554,8 +731,8 @@ function App() {
     try {
       setSavingBusiness(true);
 
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${editingBusiness}`,
+      const response = await apiFetch(
+        `/business/${editingBusiness}`,
         {
           method: "PUT",
           headers: {
@@ -569,8 +746,8 @@ function App() {
         throw new Error("Failed to update business profile.");
       }
 
-      const updatedResponse = await fetch(
-        "http://127.0.0.1:8000/businesses"
+      const updatedResponse = await apiFetch(
+        "/businesses"
       );
 
       if (!updatedResponse.ok) {
@@ -597,8 +774,8 @@ function App() {
     }
 
     try {
-      const response = await fetch(
-        `http://127.0.0.1:8000/business/${selectedBusinessId}/agent`,
+      const response = await apiFetch(
+        `/business/${selectedBusinessId}/agent`,
         {
           method: "PUT",
           headers: {
@@ -648,8 +825,8 @@ function App() {
     setTranscript([]);
 
     try {
-      const response = await fetch(
-        "http://127.0.0.1:8000/elevenlabs/signed-url"
+      const response = await apiFetch(
+        `/business/${selectedBusinessId}/elevenlabs/signed-url`
       );
 
       if (!response.ok) {
@@ -667,6 +844,72 @@ function App() {
       console.error(error);
       alert(error.message);
     }
+  };
+
+  const handleAuthSubmit = async (event) => {
+    event.preventDefault();
+
+    setAuthLoading(true);
+    setAuthError("");
+
+    try {
+      const endpoint =
+        authMode === "login" ? "/auth/login" : "/auth/register";
+
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          email: authEmail.trim().toLowerCase(),
+          password: authPassword,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          typeof data.detail === "string"
+            ? data.detail
+            : "Authentication failed."
+        );
+      }
+
+      if (!data.access_token) {
+        throw new Error("The server did not return an access token.");
+      }
+
+      localStorage.setItem("voxly_access_token", data.access_token);
+
+      setCurrentUser(data.user || null);
+      setIsAuthenticated(true);
+      setAuthPassword("");
+      setAuthError("");
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem("voxly_access_token");
+
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setBusinesses([]);
+    setSelectedBusinessId("");
+    setCustomers([]);
+    setLeads([]);
+    setConversations([]);
+    setCustomerActivities([]);
+    setTranscript([]);
+    setAuthEmail("");
+    setAuthPassword("");
+    setAuthError("");
+    setActivePage("Overview");
   };
 
   const extractLeadFromTranscript = (messages) => {
@@ -710,8 +953,8 @@ function App() {
 
       if (transcript.length > 0 && selectedBusinessId) {
         // Save conversation history.
-        const response = await fetch(
-          `http://127.0.0.1:8000/business/${selectedBusinessId}/conversations`,
+        const response = await apiFetch(
+          `/business/${selectedBusinessId}/conversations`,
           {
             method: "POST",
             headers: {
@@ -736,8 +979,8 @@ function App() {
 
         if (lead) {
           try {
-            const leadResponse = await fetch(
-              `http://127.0.0.1:8000/business/${selectedBusinessId}/leads`,
+            const leadResponse = await apiFetch(
+              `/business/${selectedBusinessId}/leads`,
               {
                 method: "POST",
                 headers: {
@@ -851,6 +1094,95 @@ function App() {
     1
   );
 
+  if (authChecking) {
+    return (
+      <div className="auth-screen">
+        <div className="auth-card">
+          <h2>Voxly<span>AI</span></h2>
+          <p>Checking your session...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <div className="auth-screen">
+        <form className="auth-card" onSubmit={handleAuthSubmit}>
+          <div className="auth-brand">
+            <Bot size={32} />
+            <h1>Voxly<span>AI</span></h1>
+          </div>
+
+          <h2>
+            {authMode === "login"
+              ? "Welcome back"
+              : "Create your account"}
+          </h2>
+
+          <p>
+            {authMode === "login"
+              ? "Log in to manage your AI business agents."
+              : "Start managing your business conversations with Voxly."}
+          </p>
+
+          <label>Email address</label>
+          <input
+            type="email"
+            value={authEmail}
+            onChange={(event) => setAuthEmail(event.target.value)}
+            placeholder="you@example.com"
+            required
+          />
+
+          <label>Password</label>
+          <input
+            type="password"
+            value={authPassword}
+            onChange={(event) => setAuthPassword(event.target.value)}
+            placeholder="Enter your password"
+            minLength={8}
+            required
+          />
+
+          {authError && (
+            <p className="auth-error">{authError}</p>
+          )}
+
+          <button
+            type="submit"
+            className="auth-submit"
+            disabled={authLoading}
+          >
+            {authLoading
+              ? "Please wait..."
+              : authMode === "login"
+                ? "Log in"
+                : "Create account"}
+          </button>
+
+          <div className="auth-switch">
+            {authMode === "login"
+              ? "Don't have an account?"
+              : "Already have an account?"}
+
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode(
+                  authMode === "login" ? "register" : "login"
+                );
+                setAuthError("");
+              }}
+            >
+              {authMode === "login" ? "Sign up" : "Log in"}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="app-shell">
       <aside className={`sidebar ${sidebarOpen ? "sidebar-open" : ""}`}>
@@ -861,6 +1193,24 @@ function App() {
             <small>BUSINESS VOICE PLATFORM</small>
           </div>
           <button className="mobile-close" onClick={() => setSidebarOpen(false)}><X /></button>
+        </div>
+
+        <div className="business-switcher sidebar-business-switcher">
+          <label htmlFor="business-switch">CURRENT BUSINESS</label>
+
+          <select
+            id="business-switch"
+            value={selectedBusinessId}
+            onChange={(e) => setSelectedBusinessId(e.target.value)}
+          >
+            <option value="">Choose a business</option>
+
+            {businesses.map((business) => (
+              <option key={business.id} value={business.id}>
+                {business.business_name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div className="workspace">
@@ -900,10 +1250,23 @@ function App() {
             <button onClick={() => alert("Support will be available soon!")}>Contact support <ArrowUpRight size={14} /></button>
           </div>
           <div className="profile">
-            <div className="profile-avatar">H</div>
-            <div><strong>Workspace Admin</strong><small>Administrator</small></div>
-            <ChevronDown size={16} />
+            <div className="profile-avatar">V</div>
+            <div>
+              <strong>
+                {currentUser?.email || "Workspace Admin"}
+              </strong>
+              <small>Account</small>
+            </div>
           </div>
+
+          <button
+            type="button"
+            className="logout-button"
+            onClick={handleLogout}
+          >
+            <X size={19} />
+            <span>Log out</span>
+          </button>
         </div>
       </aside>
 
@@ -1518,26 +1881,7 @@ function App() {
               <h1>AI Agent Settings</h1>
               <p>Configure the AI agent for your registered businesses.</p>
 
-              <div style={{ marginTop: "24px", maxWidth: "500px" }}>
-                <label>Select business</label>
-
-                <select
-                  value={selectedBusinessId}
-                  onChange={(e) => {
-                    console.log("Business selected:", e.target.value);
-                    setSelectedBusinessId(e.target.value);
-                  }}
-                >
-                  <option value="">Choose a business</option>
-                  {businesses.map((business) => (
-                    <option key={business.id} value={business.id}>
-                      {business.business_name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {selectedBusinessId && (
+              {selectedBusinessId && agentSettings && (
                 <div style={{ marginTop: "24px", maxWidth: "500px" }}>
                   <h2>Agent Configuration</h2>
 
@@ -2018,41 +2362,55 @@ function App() {
                     onChange={(e) => setCustomerEmail(e.target.value)}
                   />
 
+                  <textarea
+                    placeholder="Customer requirement (optional)"
+                    value={customerRequirement}
+                    onChange={(e) => setCustomerRequirement(e.target.value)}
+                  />
+
                   <button
                     className="primary-btn"
                     onClick={async () => {
+                      if (!selectedBusinessId) {
+                        alert("Please select a business first.");
+                        return;
+                      }
+
                       if (!customerName.trim() || !customerPhone.trim()) {
                         alert("Customer name and phone number are required");
                         return;
                       }
 
                       try {
-                        const response = await fetch(
-                          `http://127.0.0.1:8000/business/${selectedBusinessId}/customers`,
+                        const response = await apiFetch(
+                          `/business/${selectedBusinessId}/customers`,
                           {
                             method: "POST",
                             headers: {
                               "Content-Type": "application/json",
                             },
                             body: JSON.stringify({
-                              name: customerName,
-                              phone: customerPhone,
-                              email: customerEmail,
+                              name: customerName.trim(),
+                              phone: customerPhone.trim(),
+                              email: customerEmail.trim(),
+                              requirement: customerRequirement.trim(),
+                              source: "manual",
                             }),
                           }
                         );
 
-                        if (!response.ok) {
-                          throw new Error("Failed to save customer");
-                        }
+                        const data = await response.json();
 
-                        await response.json();
+                        if (!response.ok) {
+                          throw new Error(data.detail || "Failed to save customer");
+                        }
 
                         await loadCustomers(selectedBusinessId);
 
                         setCustomerName("");
                         setCustomerPhone("");
                         setCustomerEmail("");
+                        setCustomerRequirement("");
                         setShowCustomerForm(false);
 
                         alert("Customer saved successfully!");
@@ -2103,8 +2461,8 @@ function App() {
                           }
 
                           try {
-                            const response = await fetch(
-                              `http://127.0.0.1:8000/business/${selectedBusinessId}/customers/${editingCustomer.id}`,
+                            const response = await apiFetch(
+                              `/business/${selectedBusinessId}/customers/${editingCustomer.id}`,
                               {
                                 method: "PUT",
                                 headers: {
@@ -2170,6 +2528,60 @@ function App() {
                       <strong>{selectedCustomer.email || "Not provided"}</strong>
                     </div>
 
+                    <div className="customer-detail-item">
+                      <span>Requirement</span>
+                      <strong>
+                        {selectedCustomer.requirement || "Not provided"}
+                      </strong>
+                    </div>
+
+                    <div className="customer-detail-item">
+                      <span>Customer Source</span>
+                      <strong>
+                        {selectedCustomer.source || "Manual"}
+                      </strong>
+                    </div>
+
+                    <div className="customer-activity-section">
+                      <h3>Activity History</h3>
+
+                      {loadingCustomerActivities ? (
+                        <p>Loading activity history...</p>
+                      ) : customerActivities.length === 0 ? (
+                        <p>No activity history available yet.</p>
+                      ) : (
+                        <div className="activity-timeline">
+                          {customerActivities.map((activity) => (
+                            <div className="activity-item" key={activity.id}>
+                              <div className="activity-indicator"></div>
+
+                              <div className="activity-content">
+                                <strong>
+                                  {activity.activity_type === "created"
+                                    ? "Customer Created"
+                                    : activity.activity_type === "converted"
+                                    ? "Lead Converted"
+                                    : activity.activity_type === "updated"
+                                    ? "Customer Updated"
+                                    : activity.activity_type === "deleted"
+                                    ? "Customer Deleted"
+                                    : activity.activity_type}
+                                </strong>
+
+                                <p>{activity.description}</p>
+
+                                <span>
+                                  {activity.created_at
+                                    ? new Date(activity.created_at).toLocaleString("en-IN")
+                                    : "Unknown date"}
+                                </span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
                     <button
                       className="primary-btn"
                       onClick={() => setSelectedCustomer(null)}
@@ -2215,13 +2627,22 @@ function App() {
                         return;
                       }
 
-                      const headers = ["ID", "Name", "Phone", "Email"];
+                      const headers = [
+                        "ID",
+                        "Name",
+                        "Phone",
+                        "Email",
+                        "Requirement",
+                        "Source"
+                      ];
 
                       const rows = filtered.map((customer) => [
                         customer.id,
                         customer.name,
                         customer.phone,
                         customer.email || "",
+                        customer.requirement || "",
+                        customer.source || "manual",
                       ]);
 
                       const csv = [headers, ...rows]
@@ -2326,6 +2747,12 @@ function App() {
                           <h3>{customer.name}</h3>
                           <p>Phone: {customer.phone}</p>
                           <p>Email: {customer.email || "Not provided"}</p>
+                          <p>
+                            Requirement: {customer.requirement || "Not provided"}
+                          </p>
+                          <p>
+                            Source: {customer.source || "Manual"}
+                          </p>
                         </div>
 
                         <div className="customer-actions">
@@ -2360,8 +2787,8 @@ function App() {
                               if (!confirmDelete) return;
 
                               try {
-                                const response = await fetch(
-                                  `http://127.0.0.1:8000/business/${selectedBusinessId}/customers/${customer.id}`,
+                                const response = await apiFetch(
+                                  `/business/${selectedBusinessId}/customers/${customer.id}`,
                                   {
                                     method: "DELETE",
                                   }
@@ -2534,8 +2961,8 @@ function App() {
                                 const newStatus = e.target.value;
 
                                 try {
-                                  const response = await fetch(
-                                    `http://127.0.0.1:8000/business/${selectedBusinessId}/leads/${lead.id}`,
+                                  const response = await apiFetch(
+                                    `/business/${selectedBusinessId}/leads/${lead.id}`,
                                     {
                                       method: "PUT",
                                       headers: {
@@ -2560,7 +2987,6 @@ function App() {
                             >
                               <option value="new">New</option>
                               <option value="contacted">Contacted</option>
-                              <option value="converted">Converted</option>
                               <option value="lost">Lost</option>
                             </select>
 

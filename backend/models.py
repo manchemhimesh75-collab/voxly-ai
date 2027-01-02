@@ -5,10 +5,23 @@ from sqlalchemy.orm import relationship
 from database import Base
 
 
+class User(Base):
+    __tablename__ = "users"
+
+    id = Column(Integer, primary_key=True, index=True)
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    hashed_password = Column(String(255), nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    created_at = Column(String(50))
+
+    businesses = relationship("Business", back_populates="owner")
+
+
 class Business(Base):
     __tablename__ = "businesses"
 
     id = Column(Integer, primary_key=True, index=True)
+    owner_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     business_name = Column(String(150), nullable=False)
     category = Column(String(100))
     description = Column(Text)
@@ -30,6 +43,8 @@ class Business(Base):
     closing_time = Column(String(20))
 
     created_at = Column(String(50))
+
+    owner = relationship("User", back_populates="businesses")
 
     agent = relationship(
         "AIAgent",
@@ -95,7 +110,31 @@ class Customer(Base):
     phone = Column(String(20), nullable=False)
     email = Column(String(150), nullable=True)
     requirement = Column(Text, nullable=True)
+    source = Column(String(50), default="manual")
     created_at = Column(String(50))
+
+
+class CustomerActivity(Base):
+    __tablename__ = "customer_activities"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    business_id = Column(
+        Integer,
+        ForeignKey("businesses.id"),
+        nullable=False,
+        index=True
+    )
+
+    customer_id = Column(Integer, nullable=False, index=True)
+
+    customer_name = Column(String(150), nullable=False)
+
+    activity_type = Column(String(50), nullable=False)
+
+    description = Column(Text, nullable=False)
+
+    created_at = Column(String(50), nullable=False)
 
 
 class Lead(Base):
